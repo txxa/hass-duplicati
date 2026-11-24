@@ -33,6 +33,9 @@
         "binary_sensor": {
             "last_backup_status": {
                 "name": "Status"
+            },
+            "current_backup_status": {
+                "name": "Running"
             }
         },
         "button": {
@@ -67,6 +70,41 @@
             },
             "next_backup_execution": {
                 "name": "Next scheduled execution"
+            },
+            "current_backup_phase": {
+                "name": "Current phase",
+                "state": {
+                    "idle": "Idle",
+                    "begin": "Starting",
+                    "pre_backup_verify": "Verifying (before backup)",
+                    "processing_files": "Processing files",
+                    "finalize": "Finalizing",
+                    "wait_for_upload": "Waiting for upload",
+                    "delete": "Deleting old versions",
+                    "compact": "Compacting",
+                    "verification_upload": "Uploading verification file",
+                    "post_backup_verify": "Verifying backend",
+                    "post_backup_test": "Testing backup",
+                    "complete": "Complete"
+                }
+            },
+            "current_backup_progress": {
+                "name": "Progress"
+            },
+            "current_backup_processed_files": {
+                "name": "Processed files"
+            },
+            "current_backup_total_files": {
+                "name": "Files to process"
+            },
+            "current_backup_processed_size": {
+                "name": "Processed size"
+            },
+            "current_backup_total_size": {
+                "name": "Size to process"
+            },
+            "current_backup_file": {
+                "name": "Current file"
             }
         }
     },
