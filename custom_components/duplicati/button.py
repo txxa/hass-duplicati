@@ -41,16 +41,17 @@ BUTTONS: Final = [
         key="create_backup",
         translation_key="create_backup",
         entity_category=EntityCategory.CONFIG,
-        press_action=lambda service, backup_id: lambda: service.async_create_backup(
-            backup_id
+        press_action=lambda service, backup_id: (
+            lambda: service.async_create_backup(backup_id)
         ),
     ),
     DuplicatiButtonDescription(
         key="refresh_sensor_data",
         translation_key="refresh_sensor_data",
         entity_category=EntityCategory.CONFIG,
-        press_action=lambda service,
-        backup_id: lambda: service.async_refresh_sensor_data(backup_id),
+        press_action=lambda service, backup_id: (
+            lambda: service.async_refresh_sensor_data(backup_id)
+        ),
     ),
 ]
 
