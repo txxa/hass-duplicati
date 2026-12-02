@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
@@ -17,7 +18,16 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import DuplicatiBackendAPI
 from .const import (
     DOMAIN,
+    FINISHED_PHASES,
+    METRIC_CURRENT_DETAILS,
+    METRIC_CURRENT_FILE,
+    METRIC_CURRENT_PHASE,
+    METRIC_CURRENT_PROCESSED_FILES,
+    METRIC_CURRENT_PROCESSED_SIZE,
+    METRIC_CURRENT_PROGRESS,
     METRIC_CURRENT_STATUS,
+    METRIC_CURRENT_TOTAL_FILES,
+    METRIC_CURRENT_TOTAL_SIZE,
     METRIC_LAST_DURATION,
     METRIC_LAST_ERROR_MESSAGE,
     METRIC_LAST_EXECUTION,
@@ -31,10 +41,74 @@ from .const import (
     MONITORING_SCAN_INTERVAL_SECONDS,
     MONITORING_SERVICE_WAIT_TIMEOUT_SECONDS,
     MONITORING_UPDATE_DATA_WAIT_SECONDS,
+    PHASE_IDLE,
 )
 from .model import BackupDefinition, BackupProgress
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _phase_to_state(phase: str) -> str:
+    """Convert a Duplicati phase (e.g. 'Backup_ProcessingFiles') to a state key."""
+    if not phase:
+        return PHASE_IDLE
+    # Drop the operation prefix for backups, keep it for other operations
+    phase = phase.removeprefix("Backup_")
+    # CamelCase / Pascal_Case -> snake_case
+    phase = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", phase)
+    return phase.replace("__", "_").lower()
+
+
+def _calculate_progress(progress: BackupProgress) -> float | None:
+    """Calculate the overall progress in percent, like the Duplicati web UI does."""
+    value: float | None = None
+    if (
+        progress.phase == "Backup_ProcessingFiles"
+        and not progress.still_counting
+        and progress.total_file_size > 0
+    ):
+        done = progress.processed_file_size + progress.current_fileoffset
+        value = done / progress.total_file_size
+    elif progress.overall_progress > 0:
+        value = progress.overall_progress
+    if value is None:
+        return None
+    return round(min(max(value, 0.0), 1.0) * 100, 1)
+
+
+def progress_metrics(progress: BackupProgress | None) -> dict[str, Any]:
+    """Build the live-progress sensor values (idle values if progress is None)."""
+    if progress is None:
+        return {
+            METRIC_CURRENT_PHASE: PHASE_IDLE,
+            METRIC_CURRENT_PROGRESS: None,
+            METRIC_CURRENT_PROCESSED_FILES: None,
+            METRIC_CURRENT_TOTAL_FILES: None,
+            METRIC_CURRENT_PROCESSED_SIZE: None,
+            METRIC_CURRENT_TOTAL_SIZE: None,
+            METRIC_CURRENT_FILE: None,
+            METRIC_CURRENT_DETAILS: {},
+        }
+    return {
+        METRIC_CURRENT_PHASE: _phase_to_state(progress.phase),
+        METRIC_CURRENT_PROGRESS: _calculate_progress(progress),
+        METRIC_CURRENT_PROCESSED_FILES: progress.processed_file_count,
+        METRIC_CURRENT_TOTAL_FILES: progress.total_file_count,
+        METRIC_CURRENT_PROCESSED_SIZE: progress.processed_file_size,
+        METRIC_CURRENT_TOTAL_SIZE: progress.total_file_size,
+        # State is limited to 255 characters; keep the end of long paths
+        METRIC_CURRENT_FILE: (progress.current_filename or "")[-255:] or None,
+        METRIC_CURRENT_DETAILS: {
+            "duplicati_phase": progress.phase,
+            "still_counting": progress.still_counting,
+            "task_id": progress.task_id,
+            "backend_action": progress.backend_action or None,
+            "backend_file": progress.backend_path,
+            "backend_file_size": progress.backend_file_size,
+            "backend_file_progress": progress.backend_file_progress,
+            "backend_speed": progress.backend_speed,
+        },
+    }
 
 
 class DuplicatiCoordinatorException(Exception):
@@ -139,11 +213,12 @@ class DuplicatiDataUpdateCoordinator(DataUpdateCoordinator):
         # Get full backup info
         sensor_data = await self.__get_backup_info(self.backup_id)
 
-        # Check if backup is currently running
-        is_running = await self.__is_backup_running(self.backup_id)
+        # Check if backup is currently running (and how far it got)
+        progress = await self.__get_running_progress(self.backup_id)
 
-        # Set current status
-        sensor_data[METRIC_CURRENT_STATUS] = is_running
+        # Set current status and live progress
+        sensor_data[METRIC_CURRENT_STATUS] = progress is not None
+        sensor_data.update(progress_metrics(progress))
 
         return sensor_data
 
@@ -189,12 +264,24 @@ class DuplicatiDataUpdateCoordinator(DataUpdateCoordinator):
                 _LOGGER.debug("Skipping check - no longer in active monitoring state")
                 return
 
-            # Only check if backup is running without getting full info
-            is_running = await self.__is_backup_running(self.backup_id)
+            # Only check progress state without getting full backup info
+            progress = await self.__get_running_progress(self.backup_id)
 
-            # Backup is still running
-            if is_running:
-                _LOGGER.info("Backup still running")
+            # Backup is still running: publish live progress
+            if progress is not None:
+                _LOGGER.debug(
+                    "Backup still running: phase=%s, files=%s/%s",
+                    progress.phase,
+                    progress.processed_file_count,
+                    progress.total_file_count,
+                )
+                self.async_set_updated_data(
+                    {
+                        **(self.data or {}),
+                        METRIC_CURRENT_STATUS: True,
+                        **progress_metrics(progress),
+                    }
+                )
             # Backup finished
             else:
                 # Backup finished
@@ -312,6 +399,8 @@ class DuplicatiDataUpdateCoordinator(DataUpdateCoordinator):
             METRIC_CURRENT_STATUS: True,
             METRIC_NEXT_EXECUTION: None,
         }
+        backup_state.update(progress_metrics(None))
+        backup_state[METRIC_CURRENT_PHASE] = "begin"
         # Default message
         message = "Running backup detected"
         # Started with retry
@@ -356,6 +445,7 @@ class DuplicatiDataUpdateCoordinator(DataUpdateCoordinator):
         _LOGGER.info("Updating with latest state after failed monitoring")
         backup_state = await self.__get_backup_info(self.backup_id)
         backup_state[METRIC_CURRENT_STATUS] = False
+        backup_state.update(progress_metrics(None))
         # Update with latest state
         self._update_and_notify(backup_state)
         # Try to reschedule if there's a next execution time
@@ -426,6 +516,7 @@ class DuplicatiDataUpdateCoordinator(DataUpdateCoordinator):
             # Try to get latest backup info
             backup_state = await self.__get_backup_info(self.backup_id)
             backup_state[METRIC_CURRENT_STATUS] = False
+            backup_state.update(progress_metrics(None))
             self.async_set_updated_data(backup_state)
 
             # Reschedule if possible
@@ -491,30 +582,32 @@ class DuplicatiDataUpdateCoordinator(DataUpdateCoordinator):
         self._cleanup_all_listeners()
 
     async def __is_backup_running(self, backup_id: str) -> bool:
-        """Get the current backup state.
+        """Return True if the given backup is currently running."""
+        return await self.__get_running_progress(backup_id) is not None
+
+    async def __get_running_progress(self, backup_id: str) -> BackupProgress | None:
+        """Get the progress of the given backup if it is currently running.
 
         Args:
             backup_id: ID of the backup to check
 
         Returns:
-            True if backup is running, False otherwise
+            The progress state if this backup is running, None otherwise
 
         Raises:
             UpdateFailed: If API response is invalid
 
         """
-        # Get the current backup state
         response = await self.api.get_progress_state()
         if not isinstance(response.data, BackupProgress):
             raise UpdateFailed("Invalid response from API")
-        # Check if the backup process is running
-        if response.data.backup_id == backup_id and response.data.phase not in (
-            "Error",
-            "Backup_Complete",
+        # Duplicati runs one task at a time; progress may belong to another backup
+        if (
+            response.data.backup_id == backup_id
+            and response.data.phase not in FINISHED_PHASES
         ):
-            return True
-        # Else, the backup is not running
-        return False
+            return response.data
+        return None
 
     async def __get_backup_info(self, backup_id: str) -> dict[str, Any]:
         """Get the last backup information.

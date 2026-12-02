@@ -23,3 +23,17 @@ METRIC_LAST_TARGET_FILES = "last_backup_target_files_count"
 METRIC_LAST_SOURCE_SIZE = "last_backup_source_size"
 METRIC_LAST_SOURCE_FILES = "last_backup_source_files_count"
 METRIC_LAST_ERROR_MESSAGE = "last_backup_error_message"
+
+# Live progress of a running backup (from /api/v1/progressstate)
+METRIC_CURRENT_PHASE = "current_backup_phase"
+METRIC_CURRENT_PROGRESS = "current_backup_progress"
+METRIC_CURRENT_PROCESSED_FILES = "current_backup_processed_files"
+METRIC_CURRENT_TOTAL_FILES = "current_backup_total_files"
+METRIC_CURRENT_PROCESSED_SIZE = "current_backup_processed_size"
+METRIC_CURRENT_TOTAL_SIZE = "current_backup_total_size"
+METRIC_CURRENT_FILE = "current_backup_file"
+METRIC_CURRENT_DETAILS = "current_backup_details"  # extra attributes, not a sensor
+
+PHASE_IDLE = "idle"
+# Duplicati phases after which the operation is considered finished
+FINISHED_PHASES = ("Error", "Backup_Complete")

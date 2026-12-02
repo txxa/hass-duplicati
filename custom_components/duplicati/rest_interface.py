@@ -36,6 +36,10 @@ class RestApiInterface(ABC):
     def get_api_host(self) -> str:
         """Get the API host."""
 
+    async def async_close(self) -> None:
+        """Close the underlying HTTP client."""
+        await self.http_client.async_close()
+
     async def get(self, endpoint: str, headers: dict = {}) -> HttpResponse:
         """Perform GET request."""
         await self._ensure_authentication()

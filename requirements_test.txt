@@ -1,0 +1,2 @@
+# Test dependencies; pins the Home Assistant version the tests run against
+pytest-homeassistant-custom-component==0.13.375

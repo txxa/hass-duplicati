@@ -15,7 +15,18 @@ jobs:
       contents: write
     steps:
       - name: "Checkout the repository"
-        uses: "actions/checkout@v5.0.0"
+        uses: "actions/checkout@v7.0.1"
+
+      - name: "Check that the tag matches the manifest version"
+        shell: "bash"
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(jq -r .version custom_components/duplicati/manifest.json)
+          if [ "${TAG#v}" != "$version" ]; then
+            echo "::error::Release tag '$TAG' does not match manifest.json version '$version'"
+            exit 1
+          fi
 
       - name: "ZIP the integration directory"
         shell: "bash"
@@ -24,6 +35,6 @@ jobs:
           zip duplicati.zip -r ./
 
       - name: "Upload the ZIP file to the release"
-        uses: "softprops/action-gh-release@v2.4.1"
+        uses: "softprops/action-gh-release@v3.0.4"
         with:
           files: ${{ github.workspace }}/custom_components/duplicati/duplicati.zip

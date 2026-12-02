@@ -32,6 +32,7 @@ This integration allows you to monitor and control your Duplicati backups from w
 - Event triggering for backup jobs (start, completion, fail).
 - Dynamic backup management.
 - Configurable scan interval for sensor data updates.
+- Live progress of a running backup (phase, progress %, files and bytes processed, current file).
 
 ## Installation
 
@@ -64,6 +65,38 @@ The following options can be configured after the initial setup:
 
 - **Backups to monitor**: The backups to monitor.
 - **Scan interval [s]**: The interval at which to scan for new backup jobs.
+
+## Live backup progress
+
+While a backup runs, the integration polls Duplicati's `progressstate` endpoint every 5 seconds and updates these sensors on the backup's device:
+
+| Sensor | Description |
+| :----- | :---------- |
+| Current phase | `idle`, `begin`, `processing_files`, `wait_for_upload`, `post_backup_verify`, ... Raw progress details (Duplicati phase, backend action, upload file, speed, still counting) are attributes. |
+| Progress | Percentage, calculated like the Duplicati web UI. Unknown while Duplicati is still counting files. |
+| Processed files / Files to process | File counts of the running backup. |
+| Processed size / Size to process | Data sizes of the running backup. |
+| Current file | File being processed (diagnostic, disabled by default because it changes constantly). |
+
+The sensors are `unknown` (phase `idle`) when no backup is running. A backup started on its schedule is picked up right away; one started from the Duplicati UI is picked up at the next regular poll (scan interval).
+
+Example card:
+
+```yaml
+type: conditional
+conditions:
+  - condition: state
+    entity: binary_sensor.docs_backup_running
+    state: "on"
+card:
+  type: entities
+  title: Backup running
+  entities:
+    - sensor.docs_backup_current_phase
+    - sensor.docs_backup_progress
+    - sensor.docs_backup_processed_files
+    - sensor.docs_backup_files_to_process
+```
 
 ## Compatibility
 

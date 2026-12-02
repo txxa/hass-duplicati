@@ -40,11 +40,11 @@ PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SENSOR, Platform.BINARY_S
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Duplicati from a config entry."""
-    try:
-        hass.data.setdefault(DOMAIN, {})
+    hass.data.setdefault(DOMAIN, {})
 
-        # Create http client
-        http_client = HttpClient(entry.data[CONF_VERIFY_SSL])
+    # Create http client (closed again below if setup fails)
+    http_client = HttpClient(entry.data[CONF_VERIFY_SSL])
+    try:
         # Create auth strategy
         auth_strategy = JWTAuthStrategy(
             entry.data[CONF_URL], entry.data[CONF_VERIFY_SSL], http_client=http_client
@@ -74,6 +74,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             coordinators[backup_id] = coordinator
         if len(backups) == 0:
             _LOGGER.error("No backups found in the Duplicati server.")
+            await api.async_close()
             return False
 
         # Get version info
@@ -116,9 +117,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except aiohttp.ClientConnectionError as e:
         # Handle authentication or connection errors here
         _LOGGER.error("Failed to connect: %s", str(e))
+        await http_client.async_close()
         return False
     except Exception:
         _LOGGER.exception("Unexpected exception")
+        await http_client.async_close()
         return False
     else:
         # Initial sensor data refresh
@@ -152,10 +155,18 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 )
 
         # Remove the service
+        api = hass.data[DOMAIN][entry.entry_id]["api"]
         if service.get_number_of_coordinators() == 0:
             await async_unload_services(hass)
             hass.data[DOMAIN].pop(host)
+            # The service may use the API client of an entry unloaded earlier
+            if service.api is not api:
+                await service.api.async_close()
+            await api.async_close()
             _LOGGER.debug("Removed service for host %s", host)
+        elif service.api is not api:
+            # Still in use by the service otherwise; closed with the service
+            await api.async_close()
 
         # Remove the entry data
         hass.data[DOMAIN].pop(entry.entry_id)
