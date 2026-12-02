@@ -71,7 +71,9 @@ async def fake_duplicati(socket_enabled):
     state = {"progress": None}
 
     async def login(_req):
-        token = jwt.encode({"exp": int(time.time()) + 3600}, "k", algorithm="HS256")
+        token = jwt.encode(
+            {"exp": int(time.time()) + 3600}, "test-key-" + "x" * 32, algorithm="HS256"
+        )
         return web.json_response({"AccessToken": token})
 
     async def systeminfo(_req):

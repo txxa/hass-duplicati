@@ -203,6 +203,11 @@ class HttpClient:
         # Register cleanup callback
         weakref.finalize(self, self.__cleanup_session)
 
+    async def async_close(self) -> None:
+        """Close the HTTP session."""
+        if self._session and not self._session.closed:
+            await self._session.close()
+
     def __cleanup_session(self) -> None:
         """Clean up resources synchronously."""
         if self._session and not self._session.closed and self._session.connector:
