@@ -128,11 +128,13 @@ SENSORS = {
     METRIC_CURRENT_PROCESSED_FILES: SensorEntityDescription(
         key=METRIC_CURRENT_PROCESSED_FILES,
         icon="mdi:file-check-outline",
+        state_class=SensorStateClass.MEASUREMENT,
         translation_key=METRIC_CURRENT_PROCESSED_FILES,
     ),
     METRIC_CURRENT_TOTAL_FILES: SensorEntityDescription(
         key=METRIC_CURRENT_TOTAL_FILES,
         icon="mdi:file-multiple-outline",
+        state_class=SensorStateClass.MEASUREMENT,
         translation_key=METRIC_CURRENT_TOTAL_FILES,
     ),
     METRIC_CURRENT_PROCESSED_SIZE: SensorEntityDescription(

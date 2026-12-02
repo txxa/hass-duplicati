@@ -1,22 +1,21 @@
 """End-to-end test of live backup progress against a fake Duplicati server."""
 
-from datetime import timedelta
 import time
+from datetime import timedelta
 from unittest.mock import patch
 
-from aiohttp import web
-from aiohttp.test_utils import TestServer
 import jwt
 import pytest
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
-
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_VERIFY_SSL
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from custom_components.duplicati.const import CONF_BACKUPS, DOMAIN
 
@@ -139,12 +138,17 @@ async def test_live_progress(hass: HomeAssistant, fake_duplicati) -> None:
     assert s("current_backup_status").state == "off"
     assert s("last_backup_source_files_count").state == "1234"
     # Current-file sensor is disabled by default
-    assert reg.async_get(
-        reg.async_get_entity_id("sensor", DOMAIN, f"{host}/1-current_backup_file")
-    ).disabled_by is not None
+    assert (
+        reg.async_get(
+            reg.async_get_entity_id("sensor", DOMAIN, f"{host}/1-current_backup_file")
+        ).disabled_by
+        is not None
+    )
 
     # Backup starts (detected on the next regular poll)
-    state["progress"] = running("Backup_ProcessingFiles", 0, 0, 0, 0, StillCounting=True)
+    state["progress"] = running(
+        "Backup_ProcessingFiles", 0, 0, 0, 0, StillCounting=True
+    )
     coordinator = hass.data[DOMAIN][entry.entry_id]["coordinators"]["1"]
     await coordinator.async_refresh()
     await hass.async_block_till_done()
@@ -161,6 +165,9 @@ async def test_live_progress(hass: HomeAssistant, fake_duplicati) -> None:
     await hass.async_block_till_done()
     assert s("current_backup_processed_files").state == "300"
     assert s("current_backup_total_files").state == "1200"
+    # Counts must be numeric sensors (not text) so HA graphs them
+    for key in ("current_backup_processed_files", "current_backup_total_files"):
+        assert s(key).attributes.get("state_class") == "measurement"
     assert float(s("current_backup_progress").state) == 25.0
     assert float(s("current_backup_processed_size").state) == pytest.approx(250.0)
     phase = s("current_backup_phase")
@@ -169,7 +176,11 @@ async def test_live_progress(hass: HomeAssistant, fake_duplicati) -> None:
 
     # Later phase: uses Duplicati's own OverallProgress
     state["progress"] = running(
-        "Backup_WaitForUpload", 1200, 1200, 1_000_000_000, 1_000_000_000,
+        "Backup_WaitForUpload",
+        1200,
+        1200,
+        1_000_000_000,
+        1_000_000_000,
         OverallProgress=0.9,
     )
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=12))
